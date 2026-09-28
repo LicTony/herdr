@@ -2,8 +2,8 @@
 chcp 65001 >nul 2>&1
 setlocal EnableExtensions EnableDelayedExpansion
 :: herdr.bat - toggle workspace (Windows port of herdr.sh)
-:: Version: 2.0.0
-:: Last modified: 2026-09-05
+:: Version: 2.1.0
+:: Last modified: 2026-09-28
 :: Tab sources (in order):
 ::   1. Global: %HERDR_GLOBAL_FILE% or %USERPROFILE%\herdrglobal  (TSV: label<TAB>command)
 ::   2. Local:  herdr.tabs in the project dir                      (same TSV format, optional)
@@ -11,7 +11,7 @@ setlocal EnableExtensions EnableDelayedExpansion
 :: --- Version ---
 set "VERSION="
 for /f "tokens=3" %%v in ('findstr /b /c:":: Version:" "%~f0"') do set "VERSION=%%v"
-if not defined VERSION set "VERSION=2.0.0"
+if not defined VERSION set "VERSION=2.1.0"
 echo herdr v!VERSION!
 
 :: --- Project dir and label ---
@@ -89,7 +89,9 @@ if not errorlevel 1 (
 ) else (
   set "HERDR_HAS_WINDOW="
   if defined HAS_POWERSHELL (
-    for /f "delims=" %%W in ('powershell -NoProfile -Command "(@(Get-Process -Name herdr -ErrorAction SilentlyContinue).Where({$_.MainWindowHandle -ne 0})).Count"') do set "HERDR_WIN_COUNT=%%W"
+    rem Count attached herdr clients: herdr.exe with no args. MainWindowHandle is useless here:
+    rem inside Windows Terminal the window belongs to WindowsTerminal.exe, and the daemon runs as "herdr.exe server".
+    for /f "delims=" %%W in ('powershell -NoProfile -Command "@(Get-CimInstance Win32_Process -Filter 'Name=''herdr.exe''' | Where-Object { $_.CommandLine -match 'herdr\.exe[\x22]?\s*$' }).Count"') do set "HERDR_WIN_COUNT=%%W"
     if defined HERDR_WIN_COUNT if not "!HERDR_WIN_COUNT!"=="0" set "HERDR_HAS_WINDOW=1"
   )
   if not defined HERDR_HAS_WINDOW (
