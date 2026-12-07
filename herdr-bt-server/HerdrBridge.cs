@@ -8,17 +8,26 @@ namespace HerdrBtServer;
 /// </summary>
 internal static class HerdrBridge
 {
-    private static string Run(string arguments)
+    /// <summary>
+    /// Runs herdr with each value as exactly one argument. ArgumentList quotes every value for the
+    /// Windows command line, so request text cannot split into extra arguments or flags.
+    /// NUL is rejected because the command line ends at the first NUL, which would cut values short.
+    /// </summary>
+    private static string Run(params string[] arguments)
     {
+        if (arguments.Any(argument => argument.Contains('\0')))
+            throw new HerdrCommandException("Invalid request: values must not contain NUL characters.");
+
         var psi = new ProcessStartInfo
         {
             FileName = "herdr",
-            Arguments = arguments,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             UseShellExecute = false,
             CreateNoWindow = true,
         };
+        foreach (string argument in arguments)
+            psi.ArgumentList.Add(argument);
 
         using var process = Process.Start(psi)
             ?? throw new InvalidOperationException("Failed to start herdr process.");
@@ -33,11 +42,22 @@ internal static class HerdrBridge
         return stdout.Trim();
     }
 
+    /// <summary>
+    /// herdr reads a dash-leading positional ID as a flag and does not accept "--" to end options,
+    /// so IDs and names must be non-empty and must not start with '-'.
+    /// </summary>
+    private static string Id(string value, string field)
+    {
+        if (value.Length == 0 || value.StartsWith('-'))
+            throw new HerdrCommandException($"Invalid {field}: it must be non-empty and must not start with '-'.");
+        return value;
+    }
+
     // ── Sessions ──────────────────────────────────────────────────────────────
 
     public static List<SessionInfo> ListSessions()
     {
-        string output = Run("session list");
+        string output = Run("session", "list");
         return ParseSessionList(output);
     }
 
@@ -45,7 +65,7 @@ internal static class HerdrBridge
     {
         try
         {
-            Run($"session attach {sessionName}");
+            Run("session", "attach", Id(sessionName, "session"));
         }
         catch (HerdrCommandException ex) when (ex.Message.Contains("nested herdr"))
         {
@@ -59,7 +79,7 @@ internal static class HerdrBridge
 
     public static List<WorkspaceInfo> ListWorkspaces()
     {
-        string output = Run("workspace list");
+        string output = Run("workspace", "list");
         using var doc = JsonDocument.Parse(output);
         var workspaces = doc.RootElement
             .GetProperty("result")
@@ -82,17 +102,16 @@ internal static class HerdrBridge
 
     public static void FocusWorkspace(string workspaceId)
     {
-        Run($"workspace focus {workspaceId}");
+        Run("workspace", "focus", Id(workspaceId, "workspace_id"));
     }
 
     // ── Tabs ──────────────────────────────────────────────────────────────────
 
     public static List<TabInfo> ListTabs(string? workspaceId = null)
     {
-        string args = workspaceId != null
-            ? $"tab list --workspace {workspaceId}"
-            : "tab list";
-        string output = Run(args);
+        string output = workspaceId != null
+            ? Run("tab", "list", "--workspace", Id(workspaceId, "workspace_id"))
+            : Run("tab", "list");
         using var doc = JsonDocument.Parse(output);
         var tabs = doc.RootElement
             .GetProperty("result")
@@ -116,14 +135,14 @@ internal static class HerdrBridge
 
     public static void FocusTab(string tabId)
     {
-        Run($"tab focus {tabId}");
+        Run("tab", "focus", Id(tabId, "tab_id"));
     }
 
     // ── Panes ─────────────────────────────────────────────────────────────────
 
     public static List<PaneInfo> ListPanes()
     {
-        string output = Run("pane list");
+        string output = Run("pane", "list");
         using var doc = JsonDocument.Parse(output);
         var panes = doc.RootElement
             .GetProperty("result")
@@ -153,21 +172,19 @@ internal static class HerdrBridge
 
     public static void SendText(string paneId, string text)
     {
-        string escaped = text.Replace("\"", "\\\"");
-        Run($"pane send-text {paneId} \"{escaped}\"");
+        Run("pane", "send-text", Id(paneId, "pane_id"), text);
     }
 
     public static void RunCommand(string paneId, string command)
     {
-        string escaped = command.Replace("\"", "\\\"");
-        Run($"pane run {paneId} \"{escaped}\"");
+        Run("pane", "run", Id(paneId, "pane_id"), command);
     }
 
     // ── Agents ────────────────────────────────────────────────────────────────
 
     public static List<AgentInfo> ListAgents()
     {
-        string output = Run("agent list");
+        string output = Run("agent", "list");
         using var doc = JsonDocument.Parse(output);
         var agents = doc.RootElement
             .GetProperty("result")
@@ -194,13 +211,12 @@ internal static class HerdrBridge
 
     public static void FocusAgent(string paneId)
     {
-        Run($"agent focus {paneId}");
+        Run("agent", "focus", Id(paneId, "pane_id"));
     }
 
     public static void SendPrompt(string paneId, string prompt)
     {
-        string escaped = prompt.Replace("\"", "\\\"");
-        Run($"agent prompt {paneId} \"{escaped}\"");
+        Run("agent", "prompt", Id(paneId, "pane_id"), prompt);
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────────
